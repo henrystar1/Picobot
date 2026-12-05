@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pico Bot – Gesichtsteuerung</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1020;--panel:#151d32;--line:#293653;--text:#eef3ff;--muted:#9eacc8;--accent:#70e1c1;--blue:#8ba9ff}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at 20% 0%,#1b2b4a 0,#0b1020 48%);color:var(--text);font:16px system-ui,Segoe UI,sans-serif;min-height:100vh}
+main{width:min(900px,94%);margin:38px auto}
+h1{margin:0 0 6px;font-size:clamp(28px,5vw,42px)}
+.sub{color:var(--muted);margin:0 0 24px}
+.panel{background:#151d32eF;border:1px solid var(--line);border-radius:20px;padding:20px;margin:16px 0;box-shadow:0 12px 35px #0003}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+button{border:1px solid var(--line);border-radius:12px;padding:12px 16px;background:#202c47;color:var(--text);font:inherit;font-weight:650;cursor:pointer}
+button:hover{border-color:var(--blue);transform:translateY(-1px)}
+button:disabled{opacity:.42;cursor:not-allowed;transform:none}
+.primary{background:var(--accent);color:#08251e;border:0}
+.danger{background:#482735;border-color:#704052}
+#status{display:inline-flex;align-items:center;gap:9px;color:var(--muted)}
+.dot{width:10px;height:10px;border-radius:50%;background:#e5ad5c}
+.dot.on{background:var(--accent);box-shadow:0 0 12px #70e1c1}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:12px}
+.face{min-height:112px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;font-size:17px}
+.face span:first-child{font-size:34px}
+.note{font-size:14px;color:var(--muted);line-height:1.55}
+#log{font:13px ui-monospace,monospace;color:#b9c8e7;white-space:pre-wrap;min-height:20px}
+footer{color:var(--muted);font-size:13px;margin:22px 4px}
+</style>
+</head>
+<body>
+<main>
+  <h1>🤖 Pico Bot</h1>
+  <p class="sub">Bluetooth-Fernbedienung für deinen Roboter</p>
+
+  <section class="panel">
+    <div class="row" style="justify-content:space-between">
+      <div id="status"><span class="dot" id="dot"></span><span id="statusText">Nicht verbunden</span></div>
+      <div class="row">
+        <button class="primary" id="connect">Bluetooth verbinden</button>
+        <button id="disconnect" disabled>Trennen</button>
+      </div>
+    </div>
+    <p class="note">Wähle „PicoBot“ im Bluetooth-Auswahlfenster aus. Bluetooth muss am Computer eingeschaltet sein.</p>
+    <div class="row">
+      <button class="danger" id="forget" disabled>Berechtigung entfernen</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Gesicht auswählen</h2>
+    <div class="grid">
+      <button class="face" data-mode="0" disabled><span>😊</span>Normal</button>
+      <button class="face" data-mode="1" disabled><span>😴</span>Schlafen</button>
+      <button class="face" data-mode="2" disabled><span>😂</span>Lachen</button>
+      <button class="face" data-mode="3" disabled><span>😠</span>Wütend</button>
+      <button class="face" data-mode="4" disabled><span>😮</span>Überrascht</button>
+      <button class="face" data-mode="5" disabled><span>😉</span>Zwinkern</button>
+      <button class="face" data-mode="6" disabled><span>🤔</span>Nachdenken</button>
+      <button class="face" data-mode="7" disabled><span>🥱</span>Müde</button>
+    </div>
+  </section>
+
+  <section class="panel">
+    <h2>Verbindung</h2>
+    <div id="log">Bereit. Verbinde dich mit deinem Pico 2 W.</div>
+    <p class="note">„Trennen“ beendet nur die aktuelle Verbindung. „Berechtigung entfernen“ versucht zusätzlich, die gespeicherte Website-Berechtigung im Browser zu löschen. Falls dein Browser das nicht unterstützt, kannst du die Berechtigung in den Website-/Bluetooth-Einstellungen des Browsers entfernen.</p>
+  </section>
+  <footer>Die Seite benötigt Web Bluetooth (z. B. Chrome oder Edge) und einen sicheren Kontext: HTTPS oder localhost.</footer>
+</main>
+<script>
+const SERVICE_UUID = '7a1e0001-6d3b-4b9a-9c2a-8f5d6e7a0001';
+const CHARACTERISTIC_UUID = '7a1e0002-6d3b-4b9a-9c2a-8f5d6e7a0001';
+let device = null, characteristic = null;
+
+const $ = id => document.getElementById(id);
+function log(message){ $('log').textContent = message; }
+function setConnected(connected){
+  $('dot').classList.toggle('on', connected);
+  $('statusText').textContent = connected ? `Verbunden: ${device?.name || 'PicoBot'}` : 'Nicht verbunden';
+  $('connect').disabled = connected;
+  $('disconnect').disabled = !connected;
+  $('forget').disabled = !device;
+  document.querySelectorAll('[data-mode]').forEach(b => b.disabled = !connected);
+}
+function onDisconnected(){
+  characteristic = null;
+  setConnected(false);
+  log('Bluetooth-Verbindung getrennt.');
+}
+async function connect(){
+  if (!('bluetooth' in navigator)) {
+    log('Web Bluetooth wird von diesem Browser nicht unterstützt. Bitte Chrome oder Edge verwenden.');
+    return;
+  }
+  try{
+    log('Suche nach PicoBot …');
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{name: 'PicoBot'}],
+      optionalServices: [SERVICE_UUID]
+    });
+    device.addEventListener('gattserverdisconnected', onDisconnected);
+    log('Verbinde mit ' + (device.name || 'PicoBot') + ' …');
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(SERVICE_UUID);
+    characteristic = await service.getCharacteristic(CHARACTERISTIC_UUID);
+    setConnected(true);
+    log('Verbunden! Wähle unten einen Gesichtsausdruck.');
+  }catch(error){
+    log('Verbindung fehlgeschlagen: ' + error.message);
+    if(device && device.gatt.connected) device.gatt.disconnect();
+    characteristic = null;
+    setConnected(false);
+  }
+}
+async function sendMode(mode){
+  if(!characteristic) return;
+  try{
+    await characteristic.writeValue(new Uint8Array([Number(mode)]));
+    log('Gesicht gesendet: ' + document.querySelector(`[data-mode="${mode}"]`).innerText.replace(/\n/g,' '));
+  }catch(error){ log('Senden fehlgeschlagen: ' + error.message); }
+}
+$('connect').addEventListener('click', connect);
+$('disconnect').addEventListener('click', () => {
+  if(device?.gatt.connected) device.gatt.disconnect();
+});
+$('forget').addEventListener('click', async () => {
+  if(!device) return;
+  if(device.gatt.connected) device.gatt.disconnect();
+  try{
+    if(typeof device.forget === 'function'){
+      await device.forget();
+      log('Website-Berechtigung entfernt.');
+      device = null;
+      setConnected(false);
+    }else{
+      log('Dieser Browser bietet kein automatisches Entfernen. Entferne PicoBot bitte in den Website-/Bluetooth-Berechtigungen des Browsers.');
+    }
+  }catch(error){ log('Berechtigung konnte nicht entfernt werden: ' + error.message); }
+});
+document.querySelectorAll('[data-mode]').forEach(button => {
+  button.addEventListener('click', () => sendMode(button.dataset.mode));
+});
+setConnected(false);
+</script>
+</body>
+</html>
