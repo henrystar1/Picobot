@@ -188,3 +188,8 @@ Klick wechselt Hotspot (eigenes WLAN "PicoBot") <-> Heimnetz. Die Wahl wird gesp
 
 ### KNX-Diagnose
 Smart Home > Router & Verbindung > IP eintragen > **Diagnose**: zeigt, ob das Geraet erreichbar ist, welche Ports offen sind, Web-Server/Titel, ob es KNXnet/IP antwortet (mit Namen) und ob ein Tunnel-Platz frei ist.
+
+## Neu in V7.6: Comic-Oberfläche in Farbe (Farb-Display)
+- Mit dem ST7789-Display (`TFT_AN = True`) sind **Boot-Bild, Hauptmenü und Sperrbildschirm** jetzt in voller Auflösung (240x240) und bunt im Comic-Stil gezeichnet (gelbe Auswahl, bunte Icon-Blasen, schwarze Umrisse, Wal mit Fontäne).
+- Die Apps selbst werden weiter aus dem 128x64-Bild hochskaliert (Farbe aus `TFT_FARBE`). Die Website zeigt weiter das 128x64-Bild.
+- Geänderte Dateien: `tft.py`, `main.py`, `kopflos.py` (alle drei auf den Pico kopieren).
