@@ -11,9 +11,10 @@ class VirtOled(framebuf.FrameBuffer):
         self.buf = bytearray(w * h // 8)
         super().__init__(self.buf, w, h, framebuf.MONO_VLSB)
         self.tft = None                  # optional: Farb-Display (tft.py)
+        self.eigen = False               # True: Farb-Display zeichnet gerade selbst (Menue/Sperre in Farbe)
 
     def show(self):
-        if self.tft:
+        if self.tft and not self.eigen:
             self.tft.zeige(self.buf)
 
     def contrast(self, c):
@@ -54,4 +55,4 @@ class Eingabe:
     def nehmen(self):
         d, k, l = self.dreh, self.klick, self.lang
         self.dreh, self.klick, self.lang = 0, False, False
-        return d, k, l
+        return d, k, l

@@ -16,7 +16,7 @@ import ui
 import kopflos
 from encoder import Encoder
 
-VERSION = "V7.5"
+VERSION = "V7.6"
 TFT_AN = True                  # Farb-Display ST7789 (tft.py) zeigt das Bild, wenn angeschlossen
 TFT_FARBE = "gruen"            # gruen, bernstein, weiss, blau, cyan
 TFT_DREHUNG = 0                # 0..3, falls das Bild gedreht ist
@@ -217,6 +217,15 @@ class Kern:
             o.rect(10, 20, 108, 24, 1)
             ui.mitte(o, self.alarm.alarm_text[:16], 26)
             ui.mitte(o, "Klick = Stopp", 36)
+        t = getattr(o, "tft", None)             # Farb-Display: Menue und Sperre in voller Aufloesung
+        o.eigen = False
+        if t and not self.alarm:
+            if self.gesperrt:
+                o.eigen = True
+                t.sperre(self.frame, self.name)
+            elif self.app is None and not self.meldung:
+                o.eigen = True
+                t.menue([(a.name, a.icon) for a in self.apps], self.auswahl, VERSION)
         o.show()
         self.frame += 1
 
@@ -301,7 +310,12 @@ async def main():
     bus, oled = oled_starten()
     oled.fill(0)
     ui.boot(oled, VERSION)
+    t = getattr(oled, "tft", None)
+    if t:
+        oled.eigen = True
+        t.boot(VERSION)                      # Boot-Bild in Farbe
     oled.show()
+    oled.eigen = False
     speicher.sd_einbinden()
     einst.anwenden(oled, einst.laden())      # gespeicherte Einstellungen (Helligkeit, Drehung ...)
     einst.hostname_setzen()                  # Pico-Name fuers WLAN
