@@ -55,4 +55,4 @@ class Eingabe:
     def nehmen(self):
         d, k, l = self.dreh, self.klick, self.lang
         self.dreh, self.klick, self.lang = 0, False, False
-        return d, k, l
+        return d, k, l
