@@ -50,11 +50,16 @@ Y0 = 60              # Bild mittig (je 60 Zeilen Rand oben/unten)
 
 
 @micropython.viper
-def _skalieren(src: ptr8, dst: ptr8, hf: int, lf: int, hb: int, lb: int):
-    """128x64 (1 Bit, senkrechte Bytes) -> 240x120 RGB565 (Faktor 1,875)."""
+def _skalieren(src: ptr8, dst: ptr8, tab: ptr8):
+    """128x64 (1 Bit, senkrechte Bytes) -> 240x120 RGB565 (Faktor 1,875). tab: je Quellzeile 4 Byte (Vorder-/Hintergrund)."""
     i = 0
     for dy in range(120):
         sy = (dy * 8) // 15
+        t = sy * 4
+        hf = tab[t]
+        lf = tab[t + 1]
+        hb = tab[t + 2]
+        lb = tab[t + 3]
         zeile = (sy >> 3) * 128
         bit = sy & 7
         for dx in range(240):
@@ -77,6 +82,8 @@ class TFT:
         self.madctl, self.xo, self.yo = DREHUNG.get(drehung, DREHUNG[0])
         self.out = bytearray(240 * HOEHE * 2)
         self.alt = bytearray(1024)
+        self.tab = bytearray(256)            # Farbe je Bildzeile (Titel gelb, Fuss hellblau, Spiele bunt)
+        self.band = None
         self.fb = framebuf.FrameBuffer(self.out, 240, HOEHE, framebuf.RGB565)
         self.gb = bytearray(8)
         self.g = framebuf.FrameBuffer(self.gb, 8, 8, framebuf.MONO_HLSB)
@@ -128,11 +135,25 @@ class TFT:
         for _ in range(2):                   # 240 Zeilen = 2 x 120
             self.spi.write(self.out)
 
-    def zeige(self, buf):
+    def _tabelle(self, band):
+        """Farben je Quellzeile: 'app' = gelber Titel, Inhalt im Schema, hellblauer Fuss; 'spiel' = bunte Streifen."""
+        t, b = self.tab, self.bg
+        for sy in range(64):
+            if band == "spiel":
+                f = rgb(255, 224, 40) if sy < 10 else rgb(120, 210, 255) if sy >= 54 else _SPIEL[(sy >> 3) % 7]
+                b = rgb(0, 6 + sy // 3, 24 + sy)
+            else:
+                f = rgb(255, 224, 40) if sy < 10 else rgb(120, 210, 255) if sy >= 54 else self.fg
+            t[sy * 4], t[sy * 4 + 1], t[sy * 4 + 2], t[sy * 4 + 3] = f >> 8, f & 255, b >> 8, b & 255
+
+    def zeige(self, buf, band="app"):
         """buf: 1024 Byte (MONO_VLSB). Sendet nur, wenn sich das Bild geaendert hat (max. ~25 Bilder/s)."""
         jetzt = time.ticks_ms()
-        if time.ticks_diff(jetzt, self.t) < 40 or buf == self.alt:
+        if time.ticks_diff(jetzt, self.t) < 40 or (buf == self.alt and band == self.band):
             return
+        if band != self.band:
+            self.band = band
+            self._tabelle(band)
         self.t = jetzt
         self.key = None
         if self.voll:                        # vorher war ein Vollbild (Menue/Sperre): erst aufraeumen
@@ -140,7 +161,7 @@ class TFT:
             self.loeschen()
             self.alt[:] = b"\xff" * 1024
         self.alt[:] = buf
-        _skalieren(self.alt, self.out, self.fg >> 8, self.fg & 255, self.bg >> 8, self.bg & 255)
+        _skalieren(self.alt, self.out, self.tab)
         self._fenster(Y0, Y0 + HOEHE - 1)
         self.spi.write(self.out)
 
@@ -309,6 +330,10 @@ class TFT:
         self.key = None
         self._halbe(self._sperre, frame, name)
 
+
+# Streifenfarben fuer Spiele (RGB565, nicht vertauscht)
+_SPIEL = (rgb(255, 90, 90), rgb(255, 170, 40), rgb(255, 230, 60), rgb(80, 230, 120), rgb(60, 200, 255),
+          rgb(150, 120, 255), rgb(255, 110, 200))
 
 # 24 Richtungen (x, y) mal 100, fuer die Comic-Explosion
 _DIR = ((100, 0), (97, 26), (87, 50), (71, 71), (50, 87), (26, 97), (0, 100), (-26, 97), (-50, 87), (-71, 71),
