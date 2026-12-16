@@ -197,6 +197,7 @@ class Kern:
     def zeichnen(self, jetzt):
         o = self.oled
         o.fill(0)
+        o.band = "app"
         if self.gesperrt:
             sperre.zeichnen(o, self.frame, self.name)
         elif self.meldung:

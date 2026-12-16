@@ -117,6 +117,7 @@ class Knx:
         self.pending = None
         self.eigene = "0.0.0.0"
         self.lp = lport
+        self.versuch = 0
 
     # ---------- Socket ----------
     def _oeffnen(self):
@@ -207,6 +208,7 @@ class Knx:
                     return neu
                 self._oeffnen()
                 self.t = jetzt
+                self.versuch = 0
                 if self.modus == "routing":
                     self.status, self.text, self.t_rx = "ok", "Routing", jetzt
                 else:
@@ -226,7 +228,11 @@ class Knx:
                 if self.s is None:
                     return neu
             if self.status == "verbinde":
-                if time.ticks_diff(jetzt, self.t) > 4000:
+                if time.ticks_diff(jetzt, self.t) > 1500 * (self.versuch + 1) and self.versuch < 3:
+                    self.versuch += 1                                      # erstes Paket geht oft im ARP verloren
+                    h = _hpaI(self.eigene, self.lp)
+                    self._senden(kopf(CONNECT_REQ, h + h + b"\x04\x04\x02\x00"))
+                if time.ticks_diff(jetzt, self.t) > 6500:
                     self._fehler("Router antwortet nicht", jetzt)
             elif self.status == "ok" and self.modus == "tunnel":
                 if self.pending and time.ticks_diff(jetzt, self.pending[1]) > 1000:
@@ -304,10 +310,12 @@ class Suche:
         self.fertig = False
         self.ip = ""
         self.naechste = 1            # naechste Adresse fuer die Einzelabfrage (Unicast)
+        self.runde = 0               # Durchlauf der Einzelabfrage (2 Durchlaeufe)
+        self.t_burst = 0
 
     def start(self, jetzt):
         self.gefunden, self.fertig, self.seit = [], False, jetzt
-        self.naechste = 1
+        self.naechste, self.runde, self.t_burst = 1, 0, 0
         try:
             self.s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
             self.s.bind(("0.0.0.0", 3673))
@@ -346,12 +354,16 @@ class Suche:
                     name = bytes(d[14 + 24:14 + 54]).split(b"\x00")[0].decode("ascii", "ignore")
                 if ip not in [g[0] for g in self.gefunden]:
                     self.gefunden.append((ip, name))
-        # Viele WLAN-Chips/Router verschlucken Multicast: nach 1 s jede Adresse im /24 einzeln fragen
-        if not self.gefunden and self.ip and time.ticks_diff(jetzt, self.seit) > 1000:
+        # Viele Router/WLAN-Chips verschlucken Multicast: jede Adresse im /24 einzeln fragen.
+        # Nur kleine Bloecke mit Pause: der ARP-Speicher des Pico ist klein, bei grossen Schueben gehen Pakete verloren.
+        if not self.gefunden and self.ip and time.ticks_diff(jetzt, self.seit) > 600 \
+                and time.ticks_diff(jetzt, self.t_burst) >= 30 and self.runde < 2:
+            self.t_burst = jetzt
             pre = self.ip.rsplit(".", 1)[0]
             paket = kopf(SEARCH_REQ, _hpaI(self.ip, 3673))
-            for _ in range(25):
+            for _ in range(6):
                 if self.naechste > 254:
+                    self.naechste, self.runde = 1, self.runde + 1
                     break
                 if "%s.%d" % (pre, self.naechste) != self.ip:
                     try:
@@ -359,7 +371,7 @@ class Suche:
                     except OSError:
                         pass
                 self.naechste += 1
-        if time.ticks_diff(jetzt, self.seit) > (7000 if not self.gefunden else 3500):
+        if time.ticks_diff(jetzt, self.seit) > (14000 if not self.gefunden else 3500):
             self.stop()
             self.fertig = True
 
@@ -433,4 +445,4 @@ async def diagnose(ip, zeilen, port=PORT):
             zeilen.append("Tunnel: keine Antwort")
     finally:
         s.close()
-    zeilen.append("Fertig")
+    zeilen.append("Fertig")

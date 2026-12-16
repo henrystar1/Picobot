@@ -293,6 +293,7 @@ class Spiele(App):
             self.menue.zeichnen(oled, ["%-9s%3d" % (n, self.rekord.get(n, 0)) for n in SPIELE])
             ui.zurueck(oled, "Start")
             return
+        oled.band = "spiel"                 # Farb-Display: bunte Streifen statt einer Farbe
         s.zeichnen(oled, self._best())
         if s.vorbei:
             oled.fill_rect(20, 24, 88, 24, 0)
