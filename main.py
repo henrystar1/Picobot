@@ -16,7 +16,7 @@ import ui
 import kopflos
 from encoder import Encoder
 
-VERSION = "V7.6"
+VERSION = "V7.7"
 TFT_AN = True                  # Farb-Display ST7789 (tft.py) zeigt das Bild, wenn angeschlossen
 TFT_FARBE = "gruen"            # gruen, bernstein, weiss, blau, cyan
 TFT_DREHUNG = 0                # 0..3, falls das Bild gedreht ist
@@ -88,6 +88,7 @@ class Kern:
         self.virt = kopflos.Eingabe() # Tasten von der Website
         self.kopflos = isinstance(oled, kopflos.VirtOled)
         self.dauer = None             # Web-App, die ohne Display dauerhaft laeuft
+        self.gross = None             # 128x128-Leinwand fuers Farb-Display (Apps mit gross = True)
 
     def sperren(self):
         """Sperrbildschirm mit Delfin: Klick geht zurueck ins Menue."""
@@ -196,6 +197,13 @@ class Kern:
 
     def zeichnen(self, jetzt):
         o = self.oled
+        g = None
+        t0 = getattr(o, "tft", None)
+        if t0 and self.app and getattr(self.app, "gross", False) and not self.meldung:
+            if self.gross is None:
+                self.gross = kopflos.VirtOled(128, 128)
+                self.gross.tft = t0
+            g = o = self.gross
         o.fill(0)
         o.band = "app"
         if self.gesperrt:
@@ -227,7 +235,13 @@ class Kern:
             elif self.app is None and not self.meldung:
                 o.eigen = True
                 t.menue([(a.name, a.icon) for a in self.apps], self.auswahl, VERSION)
+            elif self.app and o.liste and not self.meldung:      # Listen der Apps im Stil des Startmenues
+                o.eigen = True
+                kopf = o.kopf or ("", "")
+                t.liste(kopf[0], kopf[1], o.liste[0], o.liste[1], o.fuss, o.liste[2])
         o.show()
+        if g is not None:                       # Website bekommt das Bild auf 128x64 verkleinert
+            kopflos.halbieren(g.buf, self.oled.buf)
         self.frame += 1
 
     def notausstieg(self, jetzt):

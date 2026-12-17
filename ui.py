@@ -42,7 +42,16 @@ def mitte(oled, s, y, c=1):
     oled.text(s, max(0, (128 - len(s) * 8) // 2), y, c)
 
 
+def farbe(oled, i):
+    """Farbe fuer alles, was danach gezeichnet wird (nur Farb-Display): 1 rot, 2 orange, 3 gelb, 4 gruen, 5 cyan,
+    6 blau, 7 lila, 8 rosa, 9 weiss, 10 ziegel, 11 grau, 12 dunkelgruen, 13 hellgrau, 14 dunkelblau, 15 braun; 0 = Standard."""
+    f = getattr(oled, "farbe", None)
+    if f:
+        f(i)
+
+
 def titel(oled, s, rechts=""):
+    oled.kopf = (s, rechts)             # merkt sich das Farb-Display fuers Listen-Menue
     oled.text(s, 0, 0)
     if rechts:
         oled.text(rechts, 128 - 8 * len(rechts), 0)
@@ -51,13 +60,15 @@ def titel(oled, s, rechts=""):
 
 def zurueck(oled, aktion=""):
     """Fusszeile jeder App: links 'lang = zurueck', rechts die Klick-Aktion."""
-    oled.hline(0, 54, 128, 1)
-    oled.line(0, 59, 3, 56, 1)
-    oled.line(0, 59, 3, 62, 1)
-    oled.hline(0, 59, 8, 1)
-    oled.text("lang", 11, 56)
+    oled.fuss = aktion
+    d = oled.height - 64                # auf der grossen 128x128-Leinwand ganz unten
+    oled.hline(0, 54 + d, 128, 1)
+    oled.line(0, 59 + d, 3, 56 + d, 1)
+    oled.line(0, 59 + d, 3, 62 + d, 1)
+    oled.hline(0, 59 + d, 8, 1)
+    oled.text("lang", 11, 56 + d)
     if aktion:
-        oled.text(aktion, 128 - 8 * len(aktion), 56)
+        oled.text(aktion, 128 - 8 * len(aktion), 56 + d)
 
 
 def boot(oled, version):

@@ -2,8 +2,12 @@
 import random
 import time
 
-B, H, Z = 10, 16, 4              # Spielfeld 10 x 16 Felder, Zelle 4 Pixel
-X0 = 44
+B, H = 10, 16                    # Spielfeld 10 x 16 Felder (Zelle: 4 Pixel auf 128x64, 8 Pixel auf 128x128)
+FARBEN = (5, 3, 7, 4, 1, 6, 2)   # Farbindex je Stein: I cyan, O gelb, T lila, S gruen, Z rot, J blau, L orange
+
+
+def _nix(i):
+    pass
 # Steine (Koordinaten in einer 4x4- bzw. 3x3-Box): I O T S Z J L
 FORMEN = (((0, 1), (1, 1), (2, 1), (3, 1)), ((1, 0), (2, 0), (1, 1), (2, 1)), ((1, 0), (0, 1), (1, 1), (2, 1)),
           ((1, 0), (2, 0), (0, 1), (1, 1)), ((0, 0), (1, 0), (1, 1), (2, 1)), ((0, 0), (0, 1), (1, 1), (2, 1)),
@@ -19,7 +23,11 @@ def drehen(zellen, g):
 class Spiel:
     BEZ = "Tetris"
 
-    def __init__(self):
+    def __init__(self, h=64):
+        self.h = h
+        self.gross = h > 64
+        self.Z = 8 if self.gross else 4
+        self.X0 = 2 if self.gross else 44
         self.feld = bytearray(B * H)
         self.score = 0
         self.zeilen = 0
@@ -54,7 +62,7 @@ class Spiel:
     def _ablegen(self):
         for x, y in self.zellen:
             if self.py + y >= 0:
-                self.feld[(self.py + y) * B + self.px + x] = 1
+                self.feld[(self.py + y) * B + self.px + x] = self.art + 1
         voll = 0
         y = H - 1
         while y >= 0:
@@ -85,7 +93,7 @@ class Spiel:
 
     def klick(self):
         if self.vorbei:
-            self.__init__()
+            self.__init__(self.h)
             return
         jetzt = time.ticks_ms()
         if time.ticks_diff(jetzt, self.letzter_klick) < 300:         # Doppelklick: erst zurueckdrehen, dann fallen
@@ -108,25 +116,51 @@ class Spiel:
             self.py += 1
 
     def _zelle(self, o, a, b):
-        o.fill_rect(X0 + a * Z, b * Z, Z - 1, Z - 1, 1)
+        Z = self.Z
+        o.fill_rect(self.X0 + a * Z, b * Z, Z - 1, Z - 1, 1)
 
     def zeichnen(self, o, best):
-        o.vline(X0 - 2, 0, 64, 1)
-        o.vline(X0 + B * Z + 1, 0, 64, 1)
+        f = getattr(o, "farbe", _nix)
+        Z, X0 = self.Z, self.X0
+        f(11)
+        o.vline(X0 - 2, 0, H * Z, 1)
+        o.vline(X0 + B * Z + 1, 0, H * Z, 1)
         for i in range(B * H):
             if self.feld[i]:
+                f(FARBEN[self.feld[i] - 1])
                 self._zelle(o, i % B, i // B)
+        f(FARBEN[self.art])
         for x, y in self.zellen:
             if self.py + y >= 0:
                 self._zelle(o, self.px + x, self.py + y)
+        if self.gross:                                 # Anzeige rechts neben dem Feld (x = 86 ... 127)
+            for farbe, txt, y in ((3, "SCORE", 2), (9, "%5d" % self.score, 12), (2, "TOP", 24), (9, "%d" % best, 34),
+                                  (5, "LEVEL", 46), (9, "%d" % self.level, 56), (4, "LINES", 68),
+                                  (9, "%d" % self.zeilen, 78), (8, "NEXT", 92)):
+                f(farbe)
+                o.text(txt, 86, y)
+            f(FARBEN[self.naechster])
+            for x, y in FORMEN[self.naechster]:
+                o.fill_rect(90 + x * 7, 102 + y * 7, 6, 6, 1)
+            return
+        f(3)
         o.text("SCORE", 0, 0)
+        f(9)
         o.text("%5d" % self.score, 0, 9)
+        f(5)
         o.text("LEVEL", 0, 24)
+        f(9)
         o.text("%d" % self.level, 0, 33)
+        f(2)
         o.text("TOP", 0, 48)
+        f(9)
         o.text("%d" % best, 0, 56)
+        f(8)
         o.text("NEXT", 90, 0)
+        f(FARBEN[self.naechster])
         for x, y in FORMEN[self.naechster]:
             o.fill_rect(94 + x * 5, 14 + y * 5, 4, 4, 1)
+        f(4)
         o.text("LINES", 88, 40)
+        f(9)
         o.text("%d" % self.zeilen, 88, 49)

@@ -44,28 +44,43 @@ TIEFBLAU = fc(10, 60, 150)
 PALETTE = (fc(240, 60, 80), fc(255, 150, 20), fc(40, 190, 90), fc(40, 150, 240), fc(170, 80, 220),
            fc(255, 90, 170), fc(20, 190, 200))
 SICHTBAR = 5         # Menue-Zeilen auf dem Farb-Display
+LISTE_Z = 4          # Zeilen in den Listen-Menues der Apps (darunter die Fusszeile)
+
+# Farbindex 1..15 fuer die Farbebene (VirtOled.farbe): 2 Byte je Eintrag (RGB565, Hi/Lo), 0 = Zeilenfarbe
+_PAL = ((0, 0, 0), (240, 50, 60), (255, 150, 20), (255, 224, 40), (50, 200, 90), (40, 210, 230), (70, 120, 255),
+        (170, 80, 220), (255, 110, 180), (255, 255, 255), (200, 110, 60), (130, 140, 160), (20, 120, 60),
+        (200, 205, 215), (30, 60, 150), (110, 60, 40))
+
 
 HOEHE = 120          # 64 Zeilen * 1,875
 Y0 = 60              # Bild mittig (je 60 Zeilen Rand oben/unten)
 
 
 @micropython.viper
-def _skalieren(src: ptr8, dst: ptr8, tab: ptr8):
-    """128x64 (1 Bit, senkrechte Bytes) -> 240x120 RGB565 (Faktor 1,875). tab: je Quellzeile 4 Byte (Vorder-/Hintergrund)."""
+def _skalieren(src: ptr8, dst: ptr8, tab: ptr8, plane: ptr8, pal: ptr8, d0: int):
+    """128 Breite (1 Bit, senkrechte Bytes) -> 240 Breite RGB565 (Faktor 1,875), 120 Zeilen ab Zielzeile d0.
+    tab: je Quellzeile 4 Byte (Vorder-/Hintergrund), plane: Farbindex je Pixel, pal: Palette (2 Byte je Index)."""
     i = 0
     for dy in range(120):
-        sy = (dy * 8) // 15
+        sy = ((d0 + dy) * 8) // 15
         t = sy * 4
         hf = tab[t]
         lf = tab[t + 1]
         hb = tab[t + 2]
         lb = tab[t + 3]
         zeile = (sy >> 3) * 128
+        pz = sy * 128
         bit = sy & 7
         for dx in range(240):
-            if (src[zeile + (dx * 8) // 15] >> bit) & 1:
-                dst[i] = hf
-                dst[i + 1] = lf
+            sx = (dx * 8) // 15
+            if (src[zeile + sx] >> bit) & 1:
+                k = plane[pz + sx]
+                if k:
+                    dst[i] = pal[k * 2]
+                    dst[i + 1] = pal[k * 2 + 1]
+                else:
+                    dst[i] = hf
+                    dst[i + 1] = lf
             else:
                 dst[i] = hb
                 dst[i + 1] = lb
@@ -82,8 +97,15 @@ class TFT:
         self.madctl, self.xo, self.yo = DREHUNG.get(drehung, DREHUNG[0])
         self.out = bytearray(240 * HOEHE * 2)
         self.alt = bytearray(1024)
-        self.tab = bytearray(256)            # Farbe je Bildzeile (Titel gelb, Fuss hellblau, Spiele bunt)
+        self.alt2 = bytearray(2048)          # Bild der grossen 128x128-Leinwand (Spiele, Home, Drucker)
+        self.tab = bytearray(512)            # Farbe je Bildzeile (Titel gelb, Fuss hellblau, Spiele bunt)
+        self.pal = bytearray(32)
+        for k in range(16):
+            v = rgb(*_PAL[k])
+            self.pal[k * 2], self.pal[k * 2 + 1] = v >> 8, v & 255
+        self.hoch = False
         self.band = None
+        self.leer = bytearray(128 * 128)   # Ersatz, falls ein Bild ohne Farbebene kommt
         self.fb = framebuf.FrameBuffer(self.out, 240, HOEHE, framebuf.RGB565)
         self.gb = bytearray(8)
         self.g = framebuf.FrameBuffer(self.gb, 8, 8, framebuf.MONO_HLSB)
@@ -135,35 +157,47 @@ class TFT:
         for _ in range(2):                   # 240 Zeilen = 2 x 120
             self.spi.write(self.out)
 
-    def _tabelle(self, band):
+    def _tabelle(self, band, zeilen):
         """Farben je Quellzeile: 'app' = gelber Titel, Inhalt im Schema, hellblauer Fuss; 'spiel' = bunte Streifen."""
         t, b = self.tab, self.bg
-        for sy in range(64):
+        for sy in range(zeilen):
             if band == "spiel":
-                f = rgb(255, 224, 40) if sy < 10 else rgb(120, 210, 255) if sy >= 54 else _SPIEL[(sy >> 3) % 7]
-                b = rgb(0, 6 + sy // 3, 24 + sy)
+                f = rgb(255, 224, 40) if sy < 10 else _SPIEL[(sy >> 3) % 7]
+                b = rgb(0, 6 + sy * 64 // zeilen // 3, 24 + sy * 64 // zeilen)
             else:
-                f = rgb(255, 224, 40) if sy < 10 else rgb(120, 210, 255) if sy >= 54 else self.fg
+                f = rgb(255, 224, 40) if sy < 10 else rgb(120, 210, 255) if sy >= zeilen - 10 else self.fg
             t[sy * 4], t[sy * 4 + 1], t[sy * 4 + 2], t[sy * 4 + 3] = f >> 8, f & 255, b >> 8, b & 255
 
-    def zeige(self, buf, band="app"):
-        """buf: 1024 Byte (MONO_VLSB). Sendet nur, wenn sich das Bild geaendert hat (max. ~25 Bilder/s)."""
+    def zeige(self, buf, band="app", plane=None):
+        """buf: 1024 Byte (128x64) oder 2048 Byte (128x128), MONO_VLSB. Sendet nur, wenn sich das Bild geaendert hat."""
         jetzt = time.ticks_ms()
-        if time.ticks_diff(jetzt, self.t) < 40 or (buf == self.alt and band == self.band):
+        hoch = len(buf) > 1024
+        alt = self.alt2 if hoch else self.alt
+        if time.ticks_diff(jetzt, self.t) < 40 or (buf == alt and band == self.band and hoch == self.hoch):
             return
-        if band != self.band:
+        if band != self.band or hoch != self.hoch:
             self.band = band
-            self._tabelle(band)
+            self._tabelle(band, 128 if hoch else 64)
         self.t = jetzt
         self.key = None
-        if self.voll:                        # vorher war ein Vollbild (Menue/Sperre): erst aufraeumen
+        if self.voll or hoch != self.hoch:   # vorher Vollbild oder anderes Format: erst aufraeumen
             self.voll = False
+            self.hoch = hoch
             self.loeschen()
             self.alt[:] = b"\xff" * 1024
-        self.alt[:] = buf
-        _skalieren(self.alt, self.out, self.tab)
-        self._fenster(Y0, Y0 + HOEHE - 1)
-        self.spi.write(self.out)
+            self.alt2[:] = b"\xff" * 2048
+        alt[:] = buf
+        if plane is None:
+            plane = self.leer
+        if hoch:
+            for h in (0, 120):
+                _skalieren(alt, self.out, self.tab, plane, self.pal, h)
+                self._fenster(h, h + HOEHE - 1)
+                self.spi.write(self.out)
+        else:
+            _skalieren(alt, self.out, self.tab, plane, self.pal, 0)
+            self._fenster(Y0, Y0 + HOEHE - 1)
+            self.spi.write(self.out)
 
     # ---- Comic-Oberflaeche in voller Aufloesung (240x240, Farbe) ----
     # Gezeichnet wird in zwei Haelften (je 240x120) in denselben Puffer, damit kein zusaetzlicher RAM noetig ist.
@@ -329,6 +363,71 @@ class TFT:
         """Sperrbildschirm: bunter Comic-Wal mit Fontaene und Wellen."""
         self.key = None
         self._halbe(self._sperre, frame, name)
+
+
+    def _liste(self, fb, oy, kopf, rechts, texte, auswahl, oben, fuss, info, zeilen):
+        fb.fill(NAVY)
+        fb.fill_rect(0, 0 - oy, 240, 30, GELB)
+        for yy in range(3, 28, 6):
+            for xx in range(3 + (yy // 6 % 2) * 3, 240, 6):
+                fb.pixel(xx, yy - oy, fc(255, 170, 40))
+        fb.fill_rect(0, 30 - oy, 240, 3, SCHWARZ)
+        frei = 224 - (8 * len(rechts) + 8 if rechts else 0)
+        sc = 2 if len(kopf) * 16 <= frei else 1
+        self._text(fb, oy, kopf[:frei // (8 * sc)], 8, 7 if sc == 2 else 11, sc, ROT)
+        if rechts:
+            self._text(fb, oy, rechts, 240 - 8 * len(rechts) - 6, 11, 1, SCHWARZ, False)
+        n = len(texte)
+        for z in range(min(zeilen, n)):
+            i = oben + z
+            name = texte[i]
+            x, y, w, h = 6, 37 + z * 40, 218, 36
+            sel = i == auswahl
+            if sel:
+                self._rrect(fb, oy, x + 4, y + 4, w, h, 6, SCHWARZ)         # Schatten
+            self._rrect(fb, oy, x - 2, y - 2, w + 4, h + 4, 7, SCHWARZ)     # Umriss
+            self._rrect(fb, oy, x, y, w, h, 6, GELB if sel else KARTE)
+            fb.ellipse(x + 18, y + 18 - oy, 12, 12, SCHWARZ, True)
+            fb.ellipse(x + 18, y + 18 - oy, 10, 10, PALETTE[i % len(PALETTE)], True)
+            if len(name) <= 11:
+                self._text(fb, oy, name, x + 38, y + 10, 2, SCHWARZ if sel else WEISS, not sel)
+            else:
+                self._text(fb, oy, name[:21], x + 38, y + 14, 1, SCHWARZ if sel else WEISS, False)
+        hl = zeilen * 40 - 4
+        fb.fill_rect(231, 37 - oy, 7, hl, SCHWARZ)
+        fb.fill_rect(232, 38 - oy, 5, hl - 2, KARTE)
+        if n > zeilen:
+            hh = max(16, (hl - 2) * zeilen // n)
+            pos = 38 + (hl - 2 - hh) * oben // (n - zeilen)
+            fb.fill_rect(232, pos - oy, 5, hh, ROT)
+        if info:                                   # Zusatzzeile unter der Liste
+            self._rrect(fb, oy, 4, 160, 222, 36, 7, SCHWARZ)
+            self._rrect(fb, oy, 6, 162, 218, 32, 6, TIEFBLAU)
+            if len(info) <= 12:
+                self._text(fb, oy, info, 14, 170, 2, WEISS, False)
+            else:
+                self._text(fb, oy, info[:24], 14, 174, 1, WEISS, False)
+        # Fusszeile: links "lang" = zurueck, rechts die Klick-Aktion
+        self._rrect(fb, oy, 4, 200, 222, 38, 7, SCHWARZ)
+        self._rrect(fb, oy, 6, 202, 218, 34, 6, HELLBLAU)
+        self._text(fb, oy, "<lang", 14, 211, 2, SCHWARZ, False)
+        if fuss:
+            if len(fuss) <= 8:
+                self._text(fb, oy, fuss, 214 - 16 * len(fuss), 211, 2, ROT, False)
+            else:
+                self._text(fb, oy, fuss[:12], 214 - 8 * len(fuss[:12]), 215, 1, ROT, False)
+
+    def liste(self, kopf, rechts, texte, auswahl, fuss="", info=""):
+        """Liste einer App in Farbe: gleicher Comic-Stil wie das Startmenue, unten die Fusszeile."""
+        zeilen = 3 if info else LISTE_Z
+        n = len(texte)
+        auswahl = min(auswahl, max(0, n - 1))
+        oben = min(max(0, auswahl - 1), max(0, n - zeilen))
+        key = (kopf, rechts, fuss, info, auswahl, tuple(texte))
+        if key == self.key:
+            return
+        self.key = key
+        self._halbe(self._liste, kopf or "", rechts or "", texte, auswahl, oben, fuss or "", info or "", zeilen)
 
 
 # Streifenfarben fuer Spiele (RGB565, nicht vertauscht)

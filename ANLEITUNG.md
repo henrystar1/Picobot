@@ -193,3 +193,11 @@ Smart Home > Router & Verbindung > IP eintragen > **Diagnose**: zeigt, ob das Ge
 - Mit dem ST7789-Display (`TFT_AN = True`) sind **Boot-Bild, Hauptmenü und Sperrbildschirm** jetzt in voller Auflösung (240x240) und bunt im Comic-Stil gezeichnet (gelbe Auswahl, bunte Icon-Blasen, schwarze Umrisse, Wal mit Fontäne).
 - Die Apps selbst werden weiter aus dem 128x64-Bild hochskaliert (Farbe aus `TFT_FARBE`). Die Website zeigt weiter das 128x64-Bild.
 - Geänderte Dateien: `tft.py`, `main.py`, `kopflos.py` (alle drei auf den Pico kopieren).
+
+## Neu in V7.7: Farbe in den Apps, grosse Spiele, KNX-Sende-Adresse
+**Alle Dateien zusammen hochladen:** `main.py, tft.py, kopflos.py, ui.py, app_basis.py, encoder.py, knxnet.py, app_knx.py, app_home.py, app_drucker.py, app_spiele.py, app_bluetooth.py, spiel_tetris.py, spiel_flappy.py, spiel_doom.py`
+- **Listen/Menüs in allen Apps** (Smart Home, Drucker, IR, Einstellungen, Bluetooth ...) sehen auf dem Farb-Display aus wie das Startmenü (Comic-Zeilen, gelbe Auswahl, Fusszeile mit `lang` und Klick-Aktion).
+- **Home, Drucker (Live), alle Spiele** nutzen die ganze Display-Fläche (128x128 statt 128x64) und sind farbig: Monster in eigenen Farben, farbige Wände/Decke/Boden, Tetris-Steine je Form eine Farbe. Die Website zeigt dafür das auf 128x64 verkleinerte Bild.
+- Eigene Farben in einer App: `ui.farbe(o, 1..15)` vor dem Zeichnen (1 rot, 2 orange, 3 gelb, 4 grün, 5 cyan, 6 blau, 7 lila, 8 rosa, 9 weiss, 10 ziegel, 11 grau, 12 dunkelgrün, 13 hellgrau, 14 dunkelblau, 15 braun, 0 = Standard).
+- **KNX "Sende-Adresse":** Dimmer/Licht haben meist eine *Status*-Adresse (die PicoBot beim Lesen lernt) und eine andere *Steuer*-Adresse. Smart Home > Gerät wählen > **Sende-Adresse** > Adresse der Steuerung eintragen (z. B. `1/1/5`). PicoBot sendet dann dorthin und fragt den Stand an der Status-Adresse ab. Bleibt die Quittung des Routers aus, erscheint "Keine Quittung".
+- **Encoder:** liest A/B jetzt regelmässig neu ein, damit ein verlorener Impuls (Wackelkontakt) den Encoder nicht mehr "festhängen" lässt.

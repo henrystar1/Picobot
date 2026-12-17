@@ -82,6 +82,14 @@ class Encoder:
                 and time.ticks_diff(jetzt, self._seit) >= LANG_MS):
             self._lang = True
             self._lang_gemeldet = True
+        # Selbstheilung: Stand von A/B neu einlesen. Ging durch einen Wackelkontakt eine Flanke verloren,
+        # wuerde sonst ein falscher Zwischenstand haengen bleiben ("Encoder geht nur noch hoch/runter").
+        neu = (self.a.value() << 1) | self.b.value()
+        if neu != self._ab:
+            self._ab = neu
+            self._summe = 0
+        elif neu == 3 or neu == 0:
+            self._summe = 0
         dreh, klick, lang = self._dreh, self._klick, self._lang
         self._dreh = 0
         self._klick = False

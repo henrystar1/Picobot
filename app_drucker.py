@@ -63,6 +63,11 @@ class Drucker(App):
         self.heizer = "extruder"
         self.wert = 0
 
+    @property
+    def gross(self):
+        """Live-Ansicht nutzt auf dem Farb-Display die ganze 128x128-Leinwand."""
+        return self.zustand == "live"
+
     # ---------- Daten ----------
     def _cfg(self):
         if self.cfg is None:
@@ -386,34 +391,74 @@ class Drucker(App):
             o.line(cx + int(c * (r - 5)), cy + int(s * (r - 5)), cx + int(c * r), cy + int(s * r), 1)
 
     def _live(self, o):
+        dy = (o.height - 64) // 2                          # auf der grossen Leinwand Meldungen mittig
         if not self._verbunden():
             ui.titel(o, "Drucker")
-            ui.mitte(o, "Kein WLAN", 24)
+            ui.farbe(o, 1)
+            ui.mitte(o, "Kein WLAN", 24 + dy)
             return "Zurueck"
         if not self.d:
             ui.titel(o, "Drucker")
-            ui.mitte(o, self.fehl or "Lade...", 24)
-            ui.mitte(o, self.cfg["a"][:16], 36)
+            ui.farbe(o, 2)
+            ui.mitte(o, self.fehl or "Lade...", 24 + dy)
+            ui.farbe(o, 5)
+            ui.mitte(o, self.cfg["a"][:16], 36 + dy)
             return ""
         st, datei, p, rest, ex, bd = self._werte()
         ui.titel(o, STATUS.get(st, st)[:9], "!" if self.fehl else "")
         e = "D%d/%d" % (round(ex[0]), round(ex[1]))
         b = "B%d/%d" % (round(bd[0]), round(bd[1]))
         r = "Rest " + dauer(rest) if rest else ""
+        farbe = 4 if st == "printing" else 2 if st == "paused" else 1 if st == "error" else 5
+        if o.height > 64:                                  # grosse Ansicht: mehr Werte auf einen Blick
+            if self.cfg["v"]:                              # Kreis
+                ui.farbe(o, farbe)
+                self._ring(o, p, 64, 38, 28)
+                t = "%d%%" % round(p * 100)
+                ui.farbe(o, 9)
+                o.text(t, 64 - len(t) * 4, 34)
+            else:                                          # Balken
+                ui.farbe(o, 9)
+                t = "%d%%" % round(p * 100)
+                o.text(t, 64 - len(t) * 4, 14)
+                ui.farbe(o, 11)
+                o.rect(0, 26, 128, 20, 1)
+                ui.farbe(o, farbe)
+                o.fill_rect(2, 28, int(124 * p), 16, 1)
+            ui.farbe(o, 13)
+            o.text(datei[:16], 0, 74)
+            ui.farbe(o, 1)
+            o.text("Duese %3d/%d" % (round(ex[0]), round(ex[1])), 0, 86)
+            ui.farbe(o, 2)
+            o.text("Bett   %3d/%d" % (round(bd[0]), round(bd[1])), 0, 97)
+            ui.farbe(o, 5)
+            o.text(r[:16] if r else "Rest: -", 0, 108)
+            return "Aktion" if st in ("printing", "paused") else ""
         if self.cfg["v"]:                                  # Kreis
             cx, cy = 28, 36
+            ui.farbe(o, farbe)
             self._ring(o, p, cx, cy, 22)
             t = "%d%%" % round(p * 100)
+            ui.farbe(o, 9)
             o.text(t, cx - len(t) * 4, cy - 4)
+            ui.farbe(o, 1)
             o.text(e, 56, 14)
+            ui.farbe(o, 2)
             o.text(b, 56, 25)
+            ui.farbe(o, 5)
             o.text(r[:9], 56, 36)
+            ui.farbe(o, 13)
             o.text(datei[:9], 56, 46)
         else:                                              # Balken
+            ui.farbe(o, 13)
             o.text(datei[:16], 0, 11)
+            ui.farbe(o, 11)
             o.rect(0, 21, 128, 12, 1)
+            ui.farbe(o, farbe)
             o.fill_rect(2, 23, int(124 * p), 8, 1)
+            ui.farbe(o, 9)
             o.text("%d%% %s" % (round(p * 100), r), 0, 36)
+            ui.farbe(o, 1)
             o.text("%s %s" % (e, b), 0, 46)
         return "Aktion" if st in ("printing", "paused") else ""
 

@@ -36,6 +36,7 @@ class App:
     icon = b"\xff\x81\x81\x81\x81\x81\x81\xff"  # 8x8 Pixel, 1 Byte je Zeile
     takt = 100          # so oft (ms) wird neu gezeichnet
     im_web = False      # True = erscheint in der App "Web-Steuerung"
+    gross = False       # True: App bekommt auf dem Farb-Display die volle 128x128-Leinwand (sonst 128x64)
     kern = None         # setzt main.py
     oled_bus = None     # setzt main.py
 
@@ -91,8 +92,12 @@ class Liste:
         if n:
             self.i = (self.i + richtung) % n
 
-    def zeichnen(self, oled, texte, y=11, zeilen=3):
+    def zeichnen(self, oled, texte, y=11, zeilen=3, info=None):
         self.i = min(self.i, max(0, len(texte) - 1))
+        if getattr(oled, "tft", None):             # Farb-Display zeichnet die Liste selbst (tft.liste)
+            oled.liste = (texte, self.i, info or "")
+        if info:
+            oled.text(info[:16], 0, 45)
         oben = min(max(0, self.i - 1), max(0, len(texte) - zeilen))
         for z, t in enumerate(texte[oben:oben + zeilen]):
             aktiv = oben + z == self.i
