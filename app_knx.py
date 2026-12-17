@@ -11,9 +11,9 @@ from wlanhilfe import WlanTor
 MAX_GERAETE = 24
 MAX_MON = 12
 MODI = ("tunnel", "routing")
-AKT_SW = ("Umschalten", "An", "Aus", "Status lesen", "Umbenennen", "Loeschen")
-AKT_PCT = ("0%", "25%", "50%", "75%", "100%", "Status lesen", "Umbenennen", "Loeschen")
-AKT_WERT = ("Status lesen", "Umbenennen", "Loeschen")
+AKT_SW = ("Umschalten", "An", "Aus", "Status lesen", "Sende-Adresse", "Umbenennen", "Loeschen")
+AKT_PCT = ("0%", "25%", "50%", "75%", "100%", "Status lesen", "Sende-Adresse", "Umbenennen", "Loeschen")
+AKT_WERT = ("Status lesen", "Sende-Adresse", "Umbenennen", "Loeschen")
 EINST = ("Router", "Router suchen", "IP eingeben", "Modus", "Geraete", "Neu verbinden")
 
 
@@ -118,6 +118,7 @@ class SmartHome(App):
         """wert: 'umschalten', 'an', 'aus' oder Prozent als Zahl."""
         import knxnet
         ga = knxnet.ga_lesen(g["a"])
+        sga = knxnet.ga_lesen(g.get("s") or "") or ga      # Sende-Adresse, sonst dieselbe wie zum Lesen
         if ga is None or not self.kx or self.kx.status != "ok":
             return False
         if g["t"] == "sw":
@@ -128,9 +129,12 @@ class SmartHome(App):
             daten = bytes([max(0, min(255, (wert * 255 + 50) // 100))])
         else:
             return False
-        if not self.kx.senden(ga, knxnet.SCHREIBEN, daten):
+        if not self.kx.senden(sga, knxnet.SCHREIBEN, daten):
             return False
-        self.stand[ga] = daten
+        if sga == ga:                      # nur bei gleicher Adresse den Stand sofort merken
+            self.stand[ga] = daten
+        else:                              # sonst beim Status nachfragen (kommt vom Aktor zurueck)
+            self.kx.senden(ga, knxnet.LESEN, 0)
         return True
 
     def _lesen_anfrage(self, g):
@@ -175,6 +179,9 @@ class SmartHome(App):
             self.zustand = "liste"
         if self.offen or self.web_aktiv:
             self._dienst(jetzt)
+            if self.kx and self.kx.sendfehler:
+                self._melde(self.kx.sendfehler)
+                self.kx.sendfehler = ""
             if self.zustand == "suche" and self.suche and self.suche.fertig and not self.suche.gefunden:
                 self.suche = None
                 self.zustand = "einst"
@@ -203,7 +210,7 @@ class SmartHome(App):
             self.liste.dreh(r, max(1, len(self.suche.gefunden) if self.suche else 1))
         elif z == "wlan":
             self.tor.dreh(r)
-        elif z in ("name", "ip", "umbenennen"):
+        elif z in ("name", "ip", "umbenennen", "sendega"):
             self.text.dreh(r)
 
     def klick(self):
@@ -263,6 +270,18 @@ class SmartHome(App):
         elif z == "verwalten":
             if c["g"]:
                 self.gi, self.zustand, self.unter.i = min(self.liste.i, len(c["g"]) - 1), "geraet", 0
+        elif z == "sendega":
+            if self.text.klick():
+                import knxnet
+                t = self.text.text.strip()
+                if not t:
+                    c["g"][self.gi].pop("s", None)
+                elif knxnet.ga_lesen(t) is not None:
+                    c["g"][self.gi]["s"] = t
+                else:
+                    self._melde("Ungueltig (1/2/3)")
+                self._speichern()
+                self.zustand = "geraet"
         elif z == "ip":
             if self.text.klick():
                 c["ip"] = self.text.text.strip()
@@ -289,6 +308,8 @@ class SmartHome(App):
             self._melde("Gesendet" if self._senden(g, int(a[:-1])) else "Nicht verbunden")
         elif a == "Status lesen":
             self._melde("Angefragt" if self._lesen_anfrage(g) else "Nicht verbunden")
+        elif a == "Sende-Adresse":
+            self.text, self.zustand = Texteingabe("Senden an 1/2/3", g.get("s", ""), 9), "sendega"
         elif a == "Umbenennen":
             self.text, self.zustand = Texteingabe("Neuer Name", g["n"], 14), "umbenennen"
         elif a == "Loeschen":
@@ -312,7 +333,7 @@ class SmartHome(App):
                 self.zustand = "liste"
             return True
         back = {"geraet": "liste", "monitor": "liste", "einst": "liste", "name": "monitor", "ip": "einst",
-                "umbenennen": "geraet", "suche": "einst", "verwalten": "einst"}
+                "umbenennen": "geraet", "sendega": "geraet", "suche": "einst", "verwalten": "einst"}
         if z == "suche" and self.suche:
             self.suche.stop()
             self.suche = None
@@ -339,7 +360,7 @@ class SmartHome(App):
         if z == "wlan" and self.tor.w:
             self.tor.bild(o, jetzt, frame)
             return
-        if z in ("name", "ip", "umbenennen"):
+        if z in ("name", "ip", "umbenennen", "sendega"):
             self.text.bild(o)
             ui.zurueck(o, "Wahl")
             return

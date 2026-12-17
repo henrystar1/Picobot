@@ -474,8 +474,7 @@ class Bluetooth(App):
             ui.mitte(oled, "nicht", 18)
             ui.mitte(oled, "verfuegbar", 30)
         elif z == "menue":
-            self.menue.zeichnen(oled, list(MENUE))
-            oled.text(self.letzte, 0, 45)
+            self.menue.zeichnen(oled, list(MENUE), info=self.letzte)
             aktion = "OK"
         elif z == "suche":
             ui.mitte(oled, "Suche...", 18)
@@ -489,9 +488,8 @@ class Bluetooth(App):
         elif z == "liste":
             g = self.fest
             if g:
-                self.liste.zeichnen(oled, [beschriftung(x) for x in g])
-                x = g[self.liste.i]
-                oled.text("%ddBm %s" % (x[3], adr_text(x[1])[-8:]), 0, 45)
+                x = g[min(self.liste.i, len(g) - 1)]
+                self.liste.zeichnen(oled, [beschriftung(x) for x in g], info="%ddBm %s" % (x[3], adr_text(x[1])[-8:]))
                 aktion = "Verb."
             else:
                 ui.mitte(oled, "Nichts gefunden", 28)

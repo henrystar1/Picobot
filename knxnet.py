@@ -118,6 +118,7 @@ class Knx:
         self.eigene = "0.0.0.0"
         self.lp = lport
         self.versuch = 0
+        self.sendfehler = ""         # Text fuer die App, wenn der Router ein Senden nicht quittiert
 
     # ---------- Socket ----------
     def _oeffnen(self):
@@ -242,6 +243,7 @@ class Knx:
                     else:
                         self.pending = None
                         self.text = "Senden: keine Quittung"
+                        self.sendfehler = "Keine Quittung"
                 if time.ticks_diff(jetzt, self.t_hb) > 55000:
                     self.t_hb = jetzt
                     self.hb_offen += 1
@@ -284,6 +286,7 @@ class Knx:
         elif typ == TUNNEL_ACK and self.pending and len(body) >= 4 and body[2] == self.seq_aus:
             if body[3] != 0:
                 self.text = "Router: Fehler %02x" % body[3]
+                self.sendfehler = "Router-Fehler"
             self.seq_aus = (self.seq_aus + 1) & 255
             self.pending = None
         elif typ == STATE_RES and len(body) >= 2:
@@ -445,4 +448,4 @@ async def diagnose(ip, zeilen, port=PORT):
             zeilen.append("Tunnel: keine Antwort")
     finally:
         s.close()
-    zeilen.append("Fertig")
+    zeilen.append("Fertig")

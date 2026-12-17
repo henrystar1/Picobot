@@ -4,6 +4,13 @@ import math
 import random
 
 
+def _nix(i):
+    pass
+
+
+MONSTER = (7, 1, 5, 3, 8, 2)       # Farbindex je Monster (lila, rot, cyan, gelb, rosa, orange)
+
+
 def _hyp(a, b):
     return math.sqrt(a * a + b * b)
 
@@ -67,7 +74,13 @@ class Spiel:
     BEZ = "Doom"
     tempo = ZEIT_TEMPO
 
-    def __init__(self):
+    def __init__(self, h=64):
+        self.h = h
+        self.gross = h > 64
+        self.vh = h - 8                  # Hoehe des 3D-Fensters (darunter die Anzeige)
+        self.cy = self.vh // 2
+        self.sk = self.vh / 56
+        self.nr = 0
         self.px, self.py, self.a = 1.5, 1.5, 0.3
         self.leben = 100
         self.score = 0
@@ -89,7 +102,8 @@ class Spiel:
         while len(self.feind) < n:
             x, y = random.randrange(1, 15) + 0.5, random.randrange(1, 15) + 0.5
             if frei(x, y) and _hyp(x - self.px, y - self.py) > 5:
-                self.feind.append([x, y, 3, 0])
+                self.nr += 1
+                self.feind.append([x, y, 3, 0, MONSTER[self.nr % 6]])
 
     def dreh(self, r):
         if not self.vorbei:
@@ -97,7 +111,7 @@ class Spiel:
 
     def klick(self):
         if self.vorbei:
-            self.__init__()
+            self.__init__(self.h)
         else:
             self.geht = not self.geht
 
@@ -162,8 +176,8 @@ class Spiel:
             d, seite = strahl(self.px, self.py, w)
             d *= math.cos(w - self.a)
             zb[i] = d
-            h = min(56, int(50 / max(d, 0.3)))
-            cols.append((i * BR, 28 - h // 2, h, 0 if d < 2.5 and seite == 0 else 1 if d < 5 else 2, i))
+            h = min(self.vh, int(50 * self.sk / max(d, 0.3)))
+            cols.append((i * BR, self.cy - h // 2, h, 0 if d < 2.5 and seite == 0 else 1 if d < 5 else 2, i))
         self.cols = cols
         sprites = []
         for f in self.feind:
@@ -177,8 +191,16 @@ class Spiel:
         self.sprites = sprites
 
     def zeichnen(self, o, best):
+        f = getattr(o, "farbe", _nix)
+        vh, cy = self.vh, self.cy
+        if self.gross:                                   # Decke und Boden in Farbe
+            f(14)
+            o.fill_rect(0, 0, 128, cy, 1)
+            f(12)
+            o.fill_rect(0, cy, 128, vh - cy, 1)
         for x, y, h, t, i in self.cols:
-            if t == 0:
+            f((10, 15, 11)[t])                           # Waende: nah hell/dunkel nach Seite, fern grau
+            if t == 0 or self.gross:
                 o.fill_rect(x, y, BR, h, 1)
             elif t == 1:
                 o.vline(x + 1, y, h, 1)
@@ -190,15 +212,16 @@ class Spiel:
                 o.hline(x, y + h - 1, BR, 1)
                 if i % 2 == 0:
                     o.vline(x + 1, y, h, 1)
-        for dist, d, f in self.sprites:
-            groesse = min(60, int(48 / dist))
+        for dist, d, fe in self.sprites:
+            groesse = min(vh + 4, int(48 * self.sk / dist))
             cx = int((0.5 + d / FOV) * 128)
             breite = max(2, groesse * 6 // 10)
-            y = 28 - groesse // 2
+            y = cy - groesse // 2
             for x in range(cx - breite // 2, cx + breite // 2, BR):
                 i = x // BR
                 if 0 <= i < STRAHLEN and dist < self.zb[i]:
                     o.fill_rect(x, y, BR, groesse, 0)
+                    f(fe[4])                             # jedes Monster hat seine eigene Farbe
                     o.fill_rect(x, y + 1, BR if (x // BR + y) % 2 else BR - 2, groesse - 2, 1)
             if groesse > 8 and 0 <= cx // BR < STRAHLEN and dist < self.zb[cx // BR]:
                 e = max(1, groesse // 6)
@@ -206,19 +229,25 @@ class Spiel:
                 o.fill_rect(cx + breite // 4, y + groesse // 4, e, e, 0)
                 o.fill_rect(cx - breite // 6, y + groesse * 2 // 3, breite // 3 + 1, max(1, e // 2), 0)
         # Fadenkreuz und Waffe
-        o.hline(60, 28, 3, 0)
-        o.pixel(64, 26, 0)
-        o.pixel(64, 30, 0)
-        o.fill_rect(58, 44, 12, 12, 0)
-        o.fill_rect(60, 46, 8, 10, 1)
-        o.fill_rect(63, 41, 2, 6, 1)
+        o.hline(60, cy, 3, 0)
+        o.pixel(64, cy - 2, 0)
+        o.pixel(64, cy + 2, 0)
+        o.fill_rect(58, vh - 12, 12, 12, 0)
+        f(13)
+        o.fill_rect(60, vh - 10, 8, 10, 1)
+        o.fill_rect(63, vh - 15, 2, 6, 1)
         if self.blitz:
-            o.fill_rect(61, 35, 6, 6, 1)
-            o.rect(59, 33, 10, 10, 1)
+            f(3)
+            o.fill_rect(61, vh - 21, 6, 6, 1)
+            o.rect(59, vh - 23, 10, 10, 1)
         # Anzeige unten
-        o.fill_rect(0, 56, 128, 8, 0)
-        o.hline(0, 56, 128, 1)
-        o.text("HP%3d" % max(0, self.leben), 0, 57)
-        o.text("K%d W%d" % (self.score, self.welle), 80, 57)
+        o.fill_rect(0, vh, 128, 8, 0)
+        f(0)
+        o.hline(0, vh, 128, 1)
+        f(1)
+        o.text("HP%3d" % max(0, self.leben), 0, vh + 1)
+        f(3)
+        o.text("K%d W%d" % (self.score, self.welle), 80, vh + 1)
         if not self.geht:
+            f(9)
             o.text("Klick=Los", 36, 0)
